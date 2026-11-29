@@ -1,0 +1,11 @@
+{
+ "enabled": false,
+ "phase": "dryrun",
+ "data_repo": "tnehemi29-pixel/trading-bot",
+ "data_branch": "research-results",
+ "data_dir": "data/kalshi_sports",
+ "lead_minutes": 25,
+ "reserve_credits": 100,
+ "max_odds_calls_total": 400,
+ "bookmakers": ["pinnacle", "draftkings", "fanduel", "betmgm", "betrivers", "bovada", "betonlineag", "lowvig", "mybookieag", "ballybet"]
+}

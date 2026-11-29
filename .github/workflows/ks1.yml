@@ -1,0 +1,31 @@
+name: ks1-logger
+# KS-1 paper logger. Public repo (free Actions minutes); all data goes to the PRIVATE data repo via DATA_REPO_TOKEN.
+# Logs show counts/status only. No Kalshi account, no orders.
+on:
+  schedule:
+    - cron: "3,13,23,33,43,53 13-23 * * *"   # every 10 min, 13:00-05:59 UTC (covers 09:00-01:00 ET starts' T-60..T-2)
+    - cron: "3,13,23,33,43,53 0-5 * * *"
+    - cron: "17 15 * * 1"                     # weekly status (Mondays 15:17 UTC)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "run | selftest | status"
+        required: true
+        default: "run"
+concurrency:
+  group: ks1-logger
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: KS-1
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '17 15 * * 1' && 'status' || 'run') }}
+        run: python3 ks1/logger.py "$MODE"
