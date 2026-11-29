@@ -1,5 +1,5 @@
 {
- "enabled": false,
+ "enabled": true,
  "phase": "dryrun",
  "data_repo": "tnehemi29-pixel/trading-bot",
  "data_branch": "research-results",
