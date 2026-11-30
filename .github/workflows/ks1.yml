@@ -17,15 +17,32 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: read
+  actions: write          # self-dispatch fallback (GitHub cron proved unreliable on this repo, 2026-11-30)
 jobs:
   log:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+      - name: Start time and mode
+        id: m
+        run: |
+          echo "START=$(date +%s)" >> "$GITHUB_ENV"
+          echo "mode=${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '17 15 * * 1' && 'status' || 'run') }}" >> "$GITHUB_OUTPUT"
       - name: KS-1
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
           MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '17 15 * * 1' && 'status' || 'run') }}
         run: python3 ks1/logger.py "$MODE"
+      - name: Pace and dispatch the next run (fallback; does not depend on cron)
+        if: always() && steps.m.outputs.mode == 'run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -c "import json,sys; sys.exit(0 if json.load(open('ks1/config.json'))['enabled'] else 1)" || { echo "logger disabled: chain stops"; exit 0; }
+          el=$(( $(date +%s) - START )); if [ "$el" -lt 540 ]; then sleep $((540 - el)); fi
+          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ks1.yml --limit 20 --json status,databaseId \
+               --jq "[.[] | select((.status==\"queued\" or .status==\"in_progress\" or .status==\"waiting\" or .status==\"pending\" or .status==\"requested\") and .databaseId != ${{ github.run_id }})] | length")
+          if [ "$n" = "0" ]; then gh workflow run ks1.yml -R "$GITHUB_REPOSITORY" --ref main -f mode=run && echo "next run dispatched"
+          else echo "another run already queued/running ($n): not dispatching"; fi
