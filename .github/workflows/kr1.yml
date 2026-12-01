@@ -1,0 +1,62 @@
+name: kr1-kronos
+# KR-1 Kronos zero-shot forward test (paper only, read-only data, no orders). Forecasts are committed to the PRIVATE
+# data repo before the next open. Logs show status/counts only. Self-dispatch chain because cron here is unreliable.
+on:
+  schedule:
+    - cron: "11,41 21-23 * * 1-5"
+    - cron: "11,41 0-13 * * 2-6"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "run | dryrun | due"
+        required: true
+        default: "run"
+concurrency:
+  group: kr1-kronos
+  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: write
+jobs:
+  kr1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+      ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+      DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start time and mode
+        id: m
+        run: |
+          echo "START=$(date +%s)" >> "$GITHUB_ENV"
+          echo "mode=${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'run' }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Forecast owed?
+        id: due
+        run: python3 kr1/kr1.py due
+      - name: Install Kronos (pinned) only when a forecast is owed or on a dry run
+        if: steps.due.outputs.due == '1' || steps.m.outputs.mode == 'dryrun'
+        run: |
+          pip install --quiet torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet numpy==2.5.3 pandas==3.0.5 einops==0.8.1 huggingface_hub==2.5.0 safetensors==0.8.0
+          git clone --quiet https://github.com/shiyu-coder/Kronos kronos_src && git -C kronos_src checkout --quiet 67b630e67f6a18c9e9be918d9b4337c960db1e9a
+          git -C kronos_src rev-parse HEAD
+      - name: KR-1
+        if: steps.m.outputs.mode != 'due'
+        run: python3 kr1/kr1.py "${{ steps.m.outputs.mode }}"
+      - name: Pace and dispatch the next run (fallback; does not depend on cron)
+        if: always() && steps.m.outputs.mode == 'run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt 20270305 ]; then echo "KR-1 window over: chain stops"; exit 0; fi
+          el=$(( $(date +%s) - START )); if [ "$el" -lt 1200 ]; then sleep $((1200 - el)); fi
+          n=$(gh run list -R "$GITHUB_REPOSITORY" --workflow kr1.yml --limit 20 --json status,databaseId \
+               --jq "[.[] | select((.status==\"queued\" or .status==\"in_progress\" or .status==\"waiting\" or .status==\"pending\" or .status==\"requested\") and .databaseId != ${{ github.run_id }})] | length")
+          if [ "$n" = "0" ]; then gh workflow run kr1.yml -R "$GITHUB_REPOSITORY" --ref main -f mode=run && echo "next run dispatched"
+          else echo "another run already queued/running ($n): not dispatching"; fi
