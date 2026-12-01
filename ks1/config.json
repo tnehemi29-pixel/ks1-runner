@@ -1,6 +1,6 @@
 {
  "enabled": true,
- "phase": "dryrun",
+ "phase": "live",
  "data_repo": "tnehemi29-pixel/trading-bot",
  "data_branch": "research-results",
  "data_dir": "data/kalshi_sports",
